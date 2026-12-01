@@ -109,6 +109,9 @@ input[type=range]{width:100%;height:44px;accent-color:var(--rec)}
   </div>
   <div id="songs"></div>
   <button class="pri big" id="newSong">+ Nova música</button>
+  <button class="ghost big" id="impBtn" style="margin-top:10px">Importar do PC</button>
+  <input type="file" id="impFile" multiple hidden>
+  <p class="hint" style="margin-top:10px">Importar do PC: no SeparaVoz do computador, aba Celular, mande as músicas pro Drive. Aqui, escolha os arquivos .svoz na pasta SeparaVoz Celular.</p>
 </section>
 
 <section id="vSong" class="view">
@@ -292,6 +295,45 @@ $('#songs').addEventListener('click',async e=>{
   const s=(await allSongs()).find(x=>x.id===b.dataset.id);if(s)openSong(s);
 });
 $('#newSong').onclick=()=>openSong(null);
+
+/* ---------- importar do SeparaVoz do PC (.svoz) ---------- */
+async function readZip(blob){
+  const ab=await blob.arrayBuffer(),v=new DataView(ab),out={};
+  let e=-1;for(let i=ab.byteLength-22;i>=Math.max(0,ab.byteLength-65557);i--){if(v.getUint32(i,true)===0x06054b50){e=i;break}}
+  if(e<0)throw new Error('zip');
+  let p=v.getUint32(e+16,true);const n=v.getUint16(e+10,true);
+  for(let k=0;k<n;k++){
+    if(v.getUint32(p,true)!==0x02014b50)throw new Error('zip');
+    const method=v.getUint16(p+10,true),size=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),lo=v.getUint32(p+42,true);
+    const name=new TextDecoder().decode(new Uint8Array(ab,p+46,nl));
+    const start=lo+30+v.getUint16(lo+26,true)+v.getUint16(lo+28,true);
+    let data=new Uint8Array(ab,start,size);
+    if(method===8)data=new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if(method!==0)throw new Error('zip');
+    out[name]=data;p+=46+nl+xl+cl;
+  }
+  return out;
+}
+async function importSvoz(f){
+  const z=await readZip(f),meta=JSON.parse(new TextDecoder().decode(z['musica.json']));
+  if(meta.formato!=='separavoz-celular'||!z[meta.arquivo])throw new Error('formato');
+  const type=meta.arquivo.endsWith('.m4a')?'audio/mp4':meta.arquivo.endsWith('.wav')?'audio/wav':'audio/mpeg';
+  const L=(meta.linhas||[]).filter(l=>String(l.texto||'').trim());
+  const id='pc-'+meta.origem;
+  bufCache.delete(id);
+  await putSong({id,name:meta.nome||meta.origem,file:new Blob([z[meta.arquivo]],{type}),fileName:meta.instrumental||meta.arquivo,
+    text:L.map(l=>String(l.texto).replace(/\r?\n/g,' ').trim()).join('\n'),times:L.length?L.map(l=>Math.max(0,+l.t||0)):null,updated:Date.now(),fromPC:true});
+  return meta.nome||meta.origem;
+}
+$('#impBtn').onclick=()=>$('#impFile').click();
+$('#impFile').onchange=async e=>{
+  const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
+  $('#impBtn').disabled=true;let ok=0;const bad=[];
+  for(const f of fs){$('#impBtn').textContent=`Importando ${ok+bad.length+1} de ${fs.length}…`;try{await importSvoz(f);ok++}catch(err){bad.push(f.name)}}
+  $('#impBtn').disabled=false;$('#impBtn').textContent='Importar do PC';
+  await renderLib();
+  toast(bad.length?`${ok} importada(s). Não reconheci: ${bad.join(', ')}`:`${ok} música(s) importada(s) com a letra sincronizada.`);
+};
 document.querySelectorAll('[data-go=lib]').forEach(b=>b.onclick=()=>{renderLib();show('vLib')});
 
 /* ---------- música ---------- */
