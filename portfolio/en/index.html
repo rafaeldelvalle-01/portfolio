@@ -132,7 +132,7 @@ html.calmo{scroll-behavior:auto}.calmo *{animation:none!important}
 .calmo #ligamov{display:inline-flex;align-items:center;gap:12px;position:fixed;z-index:6;right:clamp(16px,3.8vw,72px);top:78px;padding:0 24px 0 16px;border-radius:99px;background:#fff;box-shadow:0 12px 44px rgba(43,24,87,.32)}@media(max-width:640px){.calmo #ligamov{top:112px}}#ligamov:before{content:"";width:24px;height:24px;border-radius:50%;background:radial-gradient(circle at 50% 42%,#fff6de 0,#ffd199 34%,#ffa878 62%,#f7a8bd 100%)}
 html:not(.calmo) #paramov{display:block;margin:0 auto;padding:0 20px;background:none;color:#62538b;font-weight:400;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}
 
-</style>
+.longe .bl{animation-play-state:paused!important}</style>
 <script>{let e=null;try{e=localStorage.getItem('movimento')}catch(_){} if(e?e==='nao':matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('calmo')}
 if(!document.documentElement.classList.contains('calmo')&&!/^#ver-/.test(location.hash)){document.documentElement.classList.add('abrindo');setTimeout(function(){document.documentElement.classList.remove('abrindo','nascendo')},6000)}</script>
 </head><body>
@@ -265,7 +265,7 @@ pecas(){
 }
 luz(el,modo){
  if(!el||el._luz) return; el._luz=true;
- const gl=el.getContext('webgl',{antialias:false,preserveDrawingBuffer:true}); if(!gl){ el.style.display='none'; return; }
+ const gl=el.getContext('webgl',{antialias:false,preserveDrawingBuffer:false}); if(!gl){ el.style.display='none'; return; }
  const vs='attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
  const fs=`precision highp float; uniform vec2 r,m; uniform float t,k,s,a; uniform vec3 cor[6]; uniform vec3 lado;
  float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -320,6 +320,27 @@ pagina.poente(id('poente'));
 
 /* animacoes: segue o sistema de quem visita, com botao para ligar ou desligar */
 ['ligamov','paramov'].forEach((n,i)=>id(n).onclick=()=>{ try{ localStorage.setItem('movimento',i?'nao':'sim'); }catch(_){} history.replaceState(null,'',location.pathname+location.search); if(!i) scrollTo({top:0,behavior:'instant'}); location.reload(); });
+/* rolagem suave: com as animacoes do sistema desligadas, o navegador pula a pagina a cada giro da roda.
+   So entra para quem ligou as animacoes no botao; nos outros casos vale a rolagem do proprio navegador. */
+if(!calmo.matches&&matchMedia('(prefers-reduced-motion: reduce)').matches){
+ const suave=(ouve,el)=>{ let alvo=0, pos=0, posto=0, ant=0, roda=0;
+  const passo=(t)=>{ const dt=Math.max(0,Math.min(50,t-ant)); ant=Math.max(ant,t);
+   if(Math.abs(el.scrollTop-posto)>3){ roda=0; return; }
+   pos+=(alvo-pos)*(1-Math.exp(-dt/95)); const fim=Math.abs(alvo-pos)<.6; if(fim) pos=alvo;
+   el.scrollTo({top:pos,behavior:'instant'}); posto=el.scrollTop; roda=fim?0:requestAnimationFrame(passo); };
+  ouve.addEventListener('wheel',(e)=>{
+   if(e.defaultPrevented||e.ctrlKey||e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)) return;
+   if(ouve===window&&document.querySelector('dialog[open]')) return;
+   const dentro=e.target.closest&&e.target.closest('.cheia .pag'); if(dentro&&(e.deltaY>0?dentro.scrollTop+dentro.clientHeight<dentro.scrollHeight-1:dentro.scrollTop>0)) return;
+   if(e.deltaMode===0&&Math.abs(e.deltaY)<40&&!roda) return;
+   e.preventDefault(); const d=e.deltaMode===1?e.deltaY*33:e.deltaMode===2?e.deltaY*innerHeight:e.deltaY;
+   if(!roda){ pos=alvo=posto=el.scrollTop; ant=performance.now(); }
+   alvo=Math.max(0,Math.min(el.scrollHeight-el.clientHeight,alvo+d)); if(!roda) roda=requestAnimationFrame(passo);
+  },{passive:false}); };
+ suave(window,document.scrollingElement); document.querySelectorAll('dialog .rol').forEach(r=>suave(r,r));
+}
+/* as luzes de fundo descansam quando a cena sai da tela */
+{ const o=new IntersectionObserver(l=>l.forEach(x=>x.target.classList.toggle('longe',!x.isIntersecting)),{rootMargin:'20%'}); document.querySelectorAll('.cena').forEach(c=>o.observe(c)); }
 /* 1. Abertura: tela branca, o sol acende e revela o nome */
 if(raiz.classList.contains('abrindo')){
  let fim=false; const DUR=3000;
